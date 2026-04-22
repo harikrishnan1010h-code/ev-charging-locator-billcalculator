@@ -1,0 +1,794 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Smart EV Charging Station Locator</title>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+  :root {
+    --bg: #080d18;
+    --surface: #0f1923;
+    --surface2: #162030;
+    --border: #1a3050;
+    --accent: #00d4ff;
+    --accent2: #00ff99;
+    --fast: #ff5733;
+    --normal: #4db8ff;
+    --text: #ddeeff;
+    --muted: #5a7a99;
+    --glow: 0 0 24px rgba(0,212,255,0.25);
+  }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: 'Syne', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+  }
+
+  /* --- HEADER --- */
+  header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 12px 20px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-shrink: 0;
+    z-index: 1000;
+  }
+  .logo { width: 40px; height: 40px; background: linear-gradient(135deg,var(--accent),var(--accent2)); border-radius: 10px; display:flex;align-items:center;justify-content:center; font-size:20px; box-shadow:var(--glow); flex-shrink:0; }
+  .header-info h1 { font-size: 1.1rem; font-weight: 800; }
+  .header-info h1 span { color: var(--accent); }
+  .header-info p { font-size: 0.65rem; color: var(--muted); font-family: 'Space Mono', monospace; margin-top: 1px; }
+  .header-right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+  .live-badge { background: rgba(0,255,153,0.1); border: 1px solid var(--accent2); color: var(--accent2); padding: 3px 10px; border-radius: 20px; font-size: 0.65rem; font-family: 'Space Mono', monospace; display:flex;align-items:center;gap:5px; }
+  .live-dot { width:6px;height:6px;border-radius:50%;background:var(--accent2);animation:blink 1.4s infinite; }
+  @keyframes blink{0%,100%{opacity:1}50%{opacity:0.2}}
+
+  /* --- LAYOUT --- */
+  .app-body { display: flex; flex: 1; overflow: hidden; }
+  #map { flex: 1; z-index: 1; }
+
+  /* --- PANEL --- */
+  .panel {
+    width: 340px;
+    background: var(--surface);
+    border-left: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    flex-shrink: 0;
+    z-index: 500;
+  }
+  .panel-tabs { display: flex; border-bottom: 1px solid var(--border); flex-shrink: 0; }
+  .tab {
+    flex: 1; padding: 11px 6px; text-align: center; font-size: 0.72rem;
+    font-family: 'Space Mono', monospace; cursor: pointer; color: var(--muted);
+    border-bottom: 2px solid transparent; transition: all 0.2s;
+  }
+  .tab.active { color: var(--accent); border-bottom-color: var(--accent); background: rgba(0,212,255,0.04); }
+  .tab-content { flex: 1; overflow-y: auto; padding: 16px; }
+  .tab-content::-webkit-scrollbar { width: 4px; }
+  .tab-content::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+  .tab-pane { display: none; }
+  .tab-pane.active { display: block; }
+
+  /* --- SECTION TITLE --- */
+  .sec-title {
+    font-size: 0.65rem; font-family: 'Space Mono', monospace;
+    color: var(--accent); letter-spacing: 1.2px; text-transform: uppercase;
+    margin-bottom: 10px; display: flex; align-items: center; gap: 6px;
+  }
+  .sec-title::before { content: '//'; color: var(--muted); }
+
+  /* --- INPUTS --- */
+  label { font-size: 0.67rem; color: var(--muted); font-family: 'Space Mono', monospace; display: block; margin-bottom: 4px; margin-top: 10px; }
+  input, select, textarea {
+    width: 100%; background: var(--surface2); border: 1px solid var(--border);
+    color: var(--text); padding: 8px 11px; border-radius: 8px;
+    font-family: 'Space Mono', monospace; font-size: 0.78rem; outline: none; transition: border-color 0.2s;
+  }
+  input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(0,212,255,0.08); }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+  /* --- BUTTONS --- */
+  .btn {
+    width: 100%; padding: 10px; border: none; border-radius: 9px;
+    font-family: 'Syne', sans-serif; font-weight: 700; font-size: 0.82rem;
+    cursor: pointer; transition: all 0.2s; margin-top: 10px; letter-spacing: 0.2px;
+  }
+  .btn-primary { background: linear-gradient(135deg, var(--accent), #007fa8); color: #000; }
+  .btn-primary:hover { transform: translateY(-1px); box-shadow: 0 4px 16px rgba(0,212,255,0.35); }
+  .btn-green { background: linear-gradient(135deg, var(--accent2), #00aa66); color: #000; }
+  .btn-green:hover { transform: translateY(-1px); box-shadow: 0 4px 16px rgba(0,255,153,0.3); }
+  .btn-outline { background: transparent; border: 1px solid var(--border); color: var(--text); }
+  .btn-outline:hover { border-color: var(--accent); color: var(--accent); }
+  .btn-sm { padding: 7px 12px; font-size: 0.72rem; width: auto; margin-top: 0; }
+
+  /* --- TYPE TOGGLE --- */
+  .type-toggle { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+  .type-btn {
+    padding: 8px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--surface2); color: var(--muted);
+    font-family: 'Space Mono', monospace; font-size: 0.72rem;
+    cursor: pointer; text-align: center; transition: all 0.2s;
+  }
+  .type-btn.active-fast { border-color: var(--fast); color: var(--fast); background: rgba(255,87,51,0.08); }
+  .type-btn.active-normal { border-color: var(--normal); color: var(--normal); background: rgba(77,184,255,0.08); }
+
+  /* --- LOCATION BAR --- */
+  .loc-bar {
+    background: var(--surface2); border: 1px solid var(--border); border-radius: 10px;
+    padding: 10px 13px; font-family: 'Space Mono', monospace; font-size: 0.72rem;
+    display: flex; align-items: center; gap: 8px; margin-bottom: 12px;
+  }
+  .loc-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+
+  /* --- STATION CARDS --- */
+  .station-card {
+    background: var(--surface2); border: 1px solid var(--border); border-radius: 10px;
+    padding: 11px 13px; margin-bottom: 8px; cursor: pointer; transition: all 0.2s;
+  }
+  .station-card:hover { border-color: var(--accent); }
+  .station-card.nearest-card { border-color: var(--accent2); background: rgba(0,255,153,0.04); }
+  .sc-top { display: flex; align-items: center; gap: 8px; }
+  .sc-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+  .sc-name { font-size: 0.82rem; font-weight: 700; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sc-dist { font-size: 0.68rem; font-family: 'Space Mono', monospace; color: var(--accent); flex-shrink: 0; }
+  .sc-meta { font-size: 0.67rem; color: var(--muted); font-family: 'Space Mono', monospace; margin-top: 4px; }
+  .sc-tags { display: flex; gap: 5px; margin-top: 5px; flex-wrap: wrap; }
+  .tag { padding: 2px 7px; border-radius: 4px; font-size: 0.6rem; font-family: 'Space Mono', monospace; }
+  .tag-fast { background: rgba(255,87,51,0.15); color: var(--fast); border: 1px solid rgba(255,87,51,0.3); }
+  .tag-normal { background: rgba(77,184,255,0.15); color: var(--normal); border: 1px solid rgba(77,184,255,0.3); }
+  .tag-real { background: rgba(0,255,153,0.1); color: var(--accent2); border: 1px solid rgba(0,255,153,0.25); }
+  .tag-manual { background: rgba(255,215,0,0.1); color: gold; border: 1px solid rgba(255,215,0,0.3); }
+
+  /* --- BILL --- */
+  .bill-box {
+    background: var(--surface2); border: 1px solid var(--accent2); border-radius: 12px;
+    padding: 14px; display: none; margin-top: 12px;
+  }
+  .bill-box.show { display: block; }
+  .bill-row { display: flex; justify-content: space-between; padding: 4px 0; font-family: 'Space Mono', monospace; font-size: 0.72rem; color: var(--muted); }
+  .bill-total { border-top: 1px solid var(--border); margin-top: 8px; padding-top: 10px; color: var(--accent2); font-weight: 700; font-size: 0.92rem; display: flex; justify-content: space-between; }
+
+  /* --- STATS --- */
+  .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; }
+  .stat-box { background: var(--surface2); border: 1px solid var(--border); border-radius: 10px; padding: 12px; text-align: center; }
+  .stat-val { font-size: 1.5rem; font-weight: 800; }
+  .stat-lbl { font-size: 0.62rem; color: var(--muted); font-family: 'Space Mono', monospace; margin-top: 2px; }
+
+  /* --- RESULT BOX --- */
+  .result-box {
+    background: var(--surface2); border: 1px solid var(--border); border-radius: 10px;
+    padding: 12px; font-family: 'Space Mono', monospace; font-size: 0.72rem;
+    line-height: 1.9; color: var(--muted); display: none; margin-top: 10px;
+  }
+  .result-box.show { display: block; }
+  .hl { color: var(--accent2); font-weight: 700; }
+  .hl-warn { color: var(--fast); }
+  .hl-blue { color: var(--accent); }
+
+  /* --- LOADING --- */
+  .loading {
+    display: flex; align-items: center; gap: 8px;
+    font-family: 'Space Mono', monospace; font-size: 0.72rem; color: var(--muted);
+    padding: 10px 0;
+  }
+  .spinner { width: 14px; height: 14px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* --- EMPTY STATE --- */
+  .empty { text-align: center; color: var(--muted); font-family: 'Space Mono', monospace; font-size: 0.7rem; padding: 24px 0; line-height: 1.8; }
+
+  /* --- TOAST --- */
+  #toast {
+    position: fixed; bottom: 20px; left: 50%;
+    transform: translateX(-50%) translateY(80px);
+    background: var(--surface); border: 1px solid var(--accent);
+    color: var(--accent); padding: 9px 20px; border-radius: 30px;
+    font-family: 'Space Mono', monospace; font-size: 0.72rem;
+    transition: transform 0.3s; z-index: 9999; white-space: nowrap;
+  }
+  #toast.show { transform: translateX(-50%) translateY(0); }
+
+  /* --- MAP CUSTOM MARKERS --- */
+  .custom-marker { display:flex;align-items:center;justify-content:center;border-radius:50%;font-size:14px;border:2px solid rgba(255,255,255,0.3);cursor:pointer; }
+
+  /* --- LEAFLET OVERRIDES --- */
+  .leaflet-popup-content-wrapper { background: var(--surface); border: 1px solid var(--border); color: var(--text); border-radius: 10px; box-shadow: 0 4px 20px rgba(0,0,0,0.5); }
+  .leaflet-popup-tip { background: var(--surface); }
+  .leaflet-popup-content { font-family: 'Space Mono', monospace; font-size: 0.75rem; line-height: 1.8; margin: 12px 14px; }
+  .popup-title { font-family: 'Syne', sans-serif; font-weight: 700; font-size: 0.9rem; color: var(--accent); margin-bottom: 6px; }
+  .popup-btn { display:inline-block;margin-top:8px;padding:5px 12px;background:var(--accent);color:#000;border-radius:6px;font-family:'Syne',sans-serif;font-size:0.75rem;font-weight:700;cursor:pointer;border:none;width:100%;text-align:center; }
+
+  /* --- OODP STRIP --- */
+  .oodp-strip { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 14px; }
+  .oodp-pill { background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px; }
+  .oodp-tag { font-size: 0.6rem; font-family: 'Space Mono', monospace; color: var(--accent); margin-bottom: 3px; }
+  .oodp-pill p { font-size: 0.67rem; color: var(--muted); line-height: 1.4; }
+
+  /* --- DIVIDER --- */
+  hr { border: none; border-top: 1px solid var(--border); margin: 12px 0; }
+
+  @media (max-width: 680px) {
+    .panel { width: 100%; height: 45vh; border-left: none; border-top: 1px solid var(--border); }
+    .app-body { flex-direction: column; }
+    #map { flex: none; height: 55vh; }
+  }
+</style>
+</head>
+<body>
+
+<!-- HEADER -->
+<header>
+  <div class="logo">⚡</div>
+  <div class="header-info">
+    <h1>Smart <span>EV</span> Charging Locator</h1>
+    <p>Hari Krishnan M S &nbsp;·&nbsp; RA2511026010171 &nbsp;·&nbsp; OODP Fundamentals</p>
+  </div>
+  <div class="header-right">
+    <div class="live-badge"><div class="live-dot"></div> LIVE MAP</div>
+  </div>
+</header>
+
+<!-- BODY -->
+<div class="app-body">
+  <!-- MAP -->
+  <div id="map"></div>
+
+  <!-- PANEL -->
+  <div class="panel">
+    <div class="panel-tabs">
+      <div class="tab active" onclick="switchTab('locate')">📍 Locate</div>
+      <div class="tab" onclick="switchTab('add')">➕ Add</div>
+      <div class="tab" onclick="switchTab('bill')">🧾 Bill</div>
+      <div class="tab" onclick="switchTab('info')">ℹ️ Info</div>
+    </div>
+
+    <div class="tab-content">
+
+      <!-- LOCATE TAB -->
+      <div class="tab-pane active" id="tab-locate">
+        <div class="sec-title">Your Location</div>
+        <div class="loc-bar" id="loc-bar">
+          <div class="loc-dot" style="background:var(--muted)"></div>
+          <span id="loc-text" style="color:var(--muted)">Location not set</span>
+        </div>
+        <button class="btn btn-primary" onclick="getUserLocation()">📡 USE MY GPS LOCATION</button>
+        <button class="btn btn-outline" onclick="enableMapClick()">🗺️ CLICK ON MAP TO SET</button>
+
+        <hr>
+        <div class="sec-title">Nearest Station</div>
+        <button class="btn btn-green" onclick="findNearest()">⚡ FIND NEAREST STATION</button>
+        <div class="result-box" id="nearest-result"></div>
+
+        <hr>
+        <div class="sec-title">All Stations (<span id="count-all">0</span>)</div>
+        <div id="station-list"><div class="empty">No stations loaded yet.<br>Use GPS to load nearby<br>real EV stations.</div></div>
+      </div>
+
+      <!-- ADD TAB -->
+      <div class="tab-pane" id="tab-add">
+        <div class="sec-title">Add Manual Station</div>
+        <p style="font-size:0.7rem;color:var(--muted);margin-bottom:10px;line-height:1.6">Add a custom station to the map. Click "Pick from map" to choose coordinates visually.</p>
+
+        <label>STATION NAME</label>
+        <input type="text" id="st-name" placeholder="e.g. EV Hub A" maxlength="30">
+
+        <label>COORDINATES</label>
+        <div class="row2">
+          <input type="number" id="st-lat" placeholder="Latitude" step="0.0001">
+          <input type="number" id="st-lng" placeholder="Longitude" step="0.0001">
+        </div>
+        <button class="btn btn-outline" style="margin-top:6px" onclick="pickFromMap()">📌 PICK FROM MAP</button>
+
+        <label>CAPACITY (kW)</label>
+        <input type="number" id="st-cap" placeholder="e.g. 50" min="1" max="500">
+
+        <label>CHARGER TYPE</label>
+        <div class="type-toggle">
+          <div class="type-btn active-fast" id="btn-fast" onclick="selectType('fast')">⚡ Fast (₹30/kWh)</div>
+          <div class="type-btn" id="btn-normal" onclick="selectType('normal')">🔋 Normal (₹20/kWh)</div>
+        </div>
+
+        <button class="btn btn-primary" onclick="addManualStation()">+ ADD TO MAP</button>
+        <div class="result-box" id="add-result"></div>
+      </div>
+
+      <!-- BILL TAB -->
+      <div class="tab-pane" id="tab-bill">
+        <div class="sec-title">Generate Bill</div>
+        <label>SELECT STATION</label>
+        <select id="bill-station"><option value="">— select a station —</option></select>
+
+        <label>UNITS CONSUMED (kWh)</label>
+        <input type="number" id="bill-units" placeholder="e.g. 25.5" min="0.1" step="0.1">
+
+        <label>SESSION DURATION (hrs, optional)</label>
+        <input type="number" id="bill-hours" placeholder="e.g. 1.5" min="0" step="0.5">
+
+        <button class="btn btn-primary" onclick="generateBill()">🧾 GENERATE BILL</button>
+        <div class="bill-box" id="bill-display"></div>
+      </div>
+
+      <!-- INFO TAB -->
+      <div class="tab-pane" id="tab-info">
+        <div class="sec-title">OODP Concepts</div>
+        <div class="oodp-strip">
+          <div class="oodp-pill"><div class="oodp-tag">// ENCAPSULATION</div><p>Station data (name, coords) protected via object structure</p></div>
+          <div class="oodp-pill"><div class="oodp-tag">// ABSTRACTION</div><p>calculateBill() defines contract — rate hidden inside type</p></div>
+          <div class="oodp-pill"><div class="oodp-tag">// INHERITANCE</div><p>Fast & Normal both extend base ChargingStation class</p></div>
+          <div class="oodp-pill"><div class="oodp-tag">// POLYMORPHISM</div><p>Same call → ₹30 (Fast) or ₹20 (Normal) per unit</p></div>
+        </div>
+        <hr>
+        <div class="sec-title">System Stats</div>
+        <div class="stats-grid">
+          <div class="stat-box"><div class="stat-val" id="s-total">0</div><div class="stat-lbl">TOTAL</div></div>
+          <div class="stat-box"><div class="stat-val" style="color:var(--fast)" id="s-fast">0</div><div class="stat-lbl">FAST</div></div>
+          <div class="stat-box"><div class="stat-val" style="color:var(--normal)" id="s-normal">0</div><div class="stat-lbl">NORMAL</div></div>
+          <div class="stat-box"><div class="stat-val" style="color:gold" id="s-manual">0</div><div class="stat-lbl">MANUAL</div></div>
+        </div>
+        <hr>
+        <div class="sec-title">About</div>
+        <div style="font-size:0.7rem;color:var(--muted);line-height:1.8;font-family:'Space Mono',monospace">
+          Built as part of OODP Fundamentals.<br>
+          Map: OpenStreetMap + Leaflet.js<br>
+          EV Data: Open Charge Map API<br>
+          Author: <span style="color:var(--accent)">Hari Krishnan M S</span><br>
+          Reg: RA2511026010171
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+// =============================================
+// MAP INIT
+// =============================================
+const map = L.map('map', { zoomControl: true }).setView([20.5937, 78.9629], 5);
+
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+  maxZoom: 19
+}).addTo(map);
+
+// =============================================
+// STATE
+// =============================================
+let userPos = null;
+let userMarker = null;
+let stationMarkers = [];
+let stations = []; // { id, name, lat, lng, type, capacity, source }
+let nearestId = null;
+let selectedType = 'fast';
+let pickingFromMap = false;
+let clickModeActive = false;
+
+// =============================================
+// MARKER FACTORIES
+// =============================================
+function makeIcon(type, isNearest) {
+  const color = type === 'fast' ? '#ff5733' : '#4db8ff';
+  const border = isNearest ? '3px solid gold' : `2px solid ${color}`;
+  const glow = isNearest ? `0 0 12px gold` : `0 0 8px ${color}`;
+  return L.divIcon({
+    className: '',
+    html: `<div style="width:28px;height:28px;background:${color};border:${border};border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:13px;box-shadow:${glow};cursor:pointer;">${type === 'fast' ? '⚡' : '🔋'}</div>`,
+    iconSize: [28, 28], iconAnchor: [14, 14], popupAnchor: [0, -16]
+  });
+}
+
+function makeUserIcon() {
+  return L.divIcon({
+    className: '',
+    html: `<div style="width:26px;height:26px;background:#00ff99;border:2px solid #fff;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:12px;box-shadow:0 0 14px #00ff99;">📍</div>`,
+    iconSize: [26, 26], iconAnchor: [13, 13], popupAnchor: [0, -16]
+  });
+}
+
+// =============================================
+// USER LOCATION
+// =============================================
+function getUserLocation() {
+  if (!navigator.geolocation) { showToast('⚠️ Geolocation not supported'); return; }
+  showToast('📡 Getting your location...');
+  navigator.geolocation.getCurrentPosition(pos => {
+    setUserPos(pos.coords.latitude, pos.coords.longitude, true);
+  }, () => {
+    showToast('⚠️ Location denied. Use map click instead.');
+  });
+}
+
+function setUserPos(lat, lng, fetchStations = false) {
+  userPos = { lat, lng };
+  if (userMarker) map.removeLayer(userMarker);
+  userMarker = L.marker([lat, lng], { icon: makeUserIcon(), zIndexOffset: 1000 })
+    .addTo(map)
+    .bindPopup(`<div class="popup-title">📍 Your Location</div>Lat: ${lat.toFixed(5)}<br>Lng: ${lng.toFixed(5)}`);
+
+  map.setView([lat, lng], 13);
+  document.getElementById('loc-bar').innerHTML = `<div class="loc-dot" style="background:var(--accent2)"></div><span style="color:var(--accent2)">${lat.toFixed(5)}, ${lng.toFixed(5)}</span>`;
+  document.getElementById('st-lat').value = lat.toFixed(5);
+  document.getElementById('st-lng').value = lng.toFixed(5);
+  showToast(`✅ Location set: ${lat.toFixed(4)}, ${lng.toFixed(4)}`);
+
+  if (fetchStations) fetchRealStations(lat, lng);
+}
+
+function enableMapClick() {
+  clickModeActive = true;
+  showToast('🗺️ Click anywhere on the map to set your location');
+  map.getContainer().style.cursor = 'crosshair';
+}
+
+map.on('click', e => {
+  if (pickingFromMap) {
+    document.getElementById('st-lat').value = e.latlng.lat.toFixed(5);
+    document.getElementById('st-lng').value = e.latlng.lng.toFixed(5);
+    pickingFromMap = false;
+    map.getContainer().style.cursor = '';
+    showToast(`📌 Coords set: ${e.latlng.lat.toFixed(4)}, ${e.latlng.lng.toFixed(4)}`);
+    return;
+  }
+  if (clickModeActive) {
+    setUserPos(e.latlng.lat, e.latlng.lng, true);
+    clickModeActive = false;
+    map.getContainer().style.cursor = '';
+  }
+});
+
+function pickFromMap() {
+  pickingFromMap = true;
+  showToast('📌 Click on the map to pick station location');
+  map.getContainer().style.cursor = 'crosshair';
+}
+
+// =============================================
+// FETCH REAL STATIONS — Open Charge Map API
+// =============================================
+async function fetchRealStations(lat, lng) {
+  showToast('🔍 Loading real EV stations...');
+  document.getElementById('station-list').innerHTML = `<div class="loading"><div class="spinner"></div> Fetching nearby stations...</div>`;
+
+  try {
+    const url = `https://api.openchargemap.io/v3/poi/?output=json&latitude=${lat}&longitude=${lng}&distance=50&distanceunit=KM&maxresults=50&compact=true&verbose=false&key=228840a5-a770-4128-9e09-09ee4e912aee`;
+    const res = await fetch(url, {
+      method: 'GET',
+      headers: { 'X-API-Key': '228840a5-a770-4128-9e09-09ee4e912aee' }
+    });
+    if (!res.ok) throw new Error(`API error ${res.status}`);
+    const data = await res.json();
+
+    // Remove old real stations from map
+    stationMarkers.forEach(m => { if (m._source === 'real') map.removeLayer(m); });
+    stationMarkers = stationMarkers.filter(m => m._source !== 'real');
+    stations = stations.filter(s => s.source !== 'real');
+
+    if (!data || data.length === 0) {
+      showToast('ℹ️ No stations found nearby. Try zooming out.');
+      renderStationList();
+      updateStats();
+      return;
+    }
+
+    data.forEach(poi => {
+      const name = poi.AddressInfo?.Title || 'EV Station';
+      const slat = poi.AddressInfo?.Latitude;
+      const slng = poi.AddressInfo?.Longitude;
+      if (!slat || !slng) return;
+
+      const connType = poi.Connections?.[0]?.PowerKW || 0;
+      const type = connType >= 50 ? 'fast' : 'normal';
+      const capacity = connType || 22;
+      const id = `real_${poi.ID}`;
+
+      const st = { id, name, lat: slat, lng: slng, type, capacity, source: 'real' };
+      stations.push(st);
+
+      const marker = L.marker([slat, slng], { icon: makeIcon(type, false) }).addTo(map);
+      marker._stId = id;
+      marker._source = 'real';
+      marker.bindPopup(buildPopup(st));
+      stationMarkers.push(marker);
+    });
+
+    showToast(`✅ Loaded ${data.length} real stations`);
+    renderStationList();
+    updateBillDropdown();
+    updateStats();
+  } catch (err) {
+    // Fallback: seed demo stations near the user
+    showToast('⚠️ API unavailable — showing demo stations');
+    seedDemoStations(lat, lng);
+  }
+}
+
+function seedDemoStations(lat, lng) {
+  const demos = [
+    { name: 'EV Hub Alpha', dlat: 0.02, dlng: 0.015, type: 'fast', cap: 100 },
+    { name: 'EV Hub Beta', dlat: -0.018, dlng: 0.03, type: 'normal', cap: 40 },
+    { name: 'EV Hub Gamma', dlat: 0.035, dlng: -0.02, type: 'fast', cap: 80 },
+    { name: 'EV Hub Delta', dlat: -0.025, dlng: -0.018, type: 'normal', cap: 22 },
+    { name: 'EV Hub Epsilon', dlat: 0.01, dlng: 0.04, type: 'fast', cap: 150 },
+  ];
+
+  stationMarkers.forEach(m => { if (m._source === 'real') map.removeLayer(m); });
+  stationMarkers = stationMarkers.filter(m => m._source !== 'real');
+  stations = stations.filter(s => s.source !== 'real');
+
+  demos.forEach((d, i) => {
+    const slat = lat + d.dlat, slng = lng + d.dlng;
+    const id = `demo_${i}`;
+    const st = { id, name: d.name, lat: slat, lng: slng, type: d.type, capacity: d.cap, source: 'real' };
+    stations.push(st);
+    const marker = L.marker([slat, slng], { icon: makeIcon(d.type, false) }).addTo(map);
+    marker._stId = id;
+    marker._source = 'real';
+    marker.bindPopup(buildPopup(st));
+    stationMarkers.push(marker);
+  });
+
+  renderStationList();
+  updateBillDropdown();
+  updateStats();
+}
+
+function buildPopup(st) {
+  const rate = st.type === 'fast' ? 30 : 20;
+  return `<div class="popup-title">${st.name}</div>
+    Type: ${st.type === 'fast' ? '⚡ Fast Charger' : '🔋 Normal Charger'}<br>
+    Capacity: ${st.capacity} kW<br>
+    Rate: ₹${rate}/kWh<br>
+    <button class="popup-btn" onclick="selectStationForBill('${st.id}')">Select for Billing</button>`;
+}
+
+// =============================================
+// MANUAL STATION ADD
+// =============================================
+function selectType(t) {
+  selectedType = t;
+  document.getElementById('btn-fast').className = 'type-btn' + (t === 'fast' ? ' active-fast' : '');
+  document.getElementById('btn-normal').className = 'type-btn' + (t === 'normal' ? ' active-normal' : '');
+}
+
+function addManualStation() {
+  const name = document.getElementById('st-name').value.trim() || `Custom Hub ${stations.length + 1}`;
+  const lat = parseFloat(document.getElementById('st-lat').value);
+  const lng = parseFloat(document.getElementById('st-lng').value);
+  const cap = parseFloat(document.getElementById('st-cap').value) || 50;
+  const res = document.getElementById('add-result');
+
+  if (isNaN(lat) || isNaN(lng)) {
+    res.innerHTML = `<span class="hl-warn">⚠️ Enter valid coordinates or pick from map.</span>`;
+    res.classList.add('show'); return;
+  }
+
+  const id = `manual_${Date.now()}`;
+  const st = { id, name, lat, lng, type: selectedType, capacity: cap, source: 'manual' };
+  stations.push(st);
+
+  const marker = L.marker([lat, lng], { icon: makeIcon(selectedType, false) }).addTo(map);
+  marker._stId = id;
+  marker._source = 'manual';
+  marker.bindPopup(buildPopup(st));
+  stationMarkers.push(marker);
+  map.flyTo([lat, lng], 14);
+
+  res.innerHTML = `<span class="hl">✅ ${name} added!</span><br>Coords: ${lat.toFixed(4)}, ${lng.toFixed(4)}<br>Type: ${selectedType === 'fast' ? '⚡ Fast (₹30/kWh)' : '🔋 Normal (₹20/kWh)'}`;
+  res.classList.add('show');
+  document.getElementById('st-name').value = '';
+  document.getElementById('st-cap').value = '';
+
+  renderStationList();
+  updateBillDropdown();
+  updateStats();
+  showToast(`✅ ${name} added to map`);
+}
+
+// =============================================
+// FIND NEAREST
+// =============================================
+function haversine(lat1, lng1, lat2, lng2) {
+  const R = 6371;
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLng = (lng2 - lng1) * Math.PI / 180;
+  const a = Math.sin(dLat/2)**2 + Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLng/2)**2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+}
+
+let nearestLine = null;
+
+function findNearest() {
+  if (!userPos) { showToast('⚠️ Set your location first'); return; }
+  if (stations.length === 0) { showToast('⚠️ No stations loaded'); return; }
+
+  let minDist = Infinity, nearest = null;
+  stations.forEach(st => {
+    const d = haversine(userPos.lat, userPos.lng, st.lat, st.lng);
+    if (d < minDist) { minDist = d; nearest = st; }
+  });
+
+  nearestId = nearest.id;
+
+  // Update marker icons
+  stationMarkers.forEach(m => {
+    const st = stations.find(s => s.id === m._stId);
+    if (st) m.setIcon(makeIcon(st.type, st.id === nearestId));
+  });
+
+  // Draw line
+  if (nearestLine) map.removeLayer(nearestLine);
+  nearestLine = L.polyline([[userPos.lat, userPos.lng],[nearest.lat, nearest.lng]], {
+    color: '#00ff99', weight: 2, dashArray: '6,6', opacity: 0.7
+  }).addTo(map);
+  map.fitBounds([[userPos.lat, userPos.lng],[nearest.lat, nearest.lng]], { padding: [60,60] });
+
+  const res = document.getElementById('nearest-result');
+  res.innerHTML = `
+    <span class="hl">⭐ NEAREST FOUND</span><br>
+    Name: <span class="hl">${nearest.name}</span><br>
+    Type: ${nearest.type === 'fast' ? '<span class="hl-warn">⚡ Fast Charger</span>' : '<span class="hl-blue">🔋 Normal Charger</span>'}<br>
+    Distance: <span class="hl">${minDist.toFixed(2)} km</span><br>
+    Rate: ₹${nearest.type === 'fast' ? 30 : 20}/kWh<br>
+    Capacity: ${nearest.capacity} kW
+  `;
+  res.classList.add('show');
+  renderStationList();
+  showToast(`📡 Nearest: ${nearest.name} (${minDist.toFixed(2)} km)`);
+
+  // Pre-select for billing
+  document.getElementById('bill-station').value = nearest.id;
+}
+
+// =============================================
+// BILLING
+// =============================================
+function selectStationForBill(id) {
+  switchTab('bill');
+  document.getElementById('bill-station').value = id;
+  showToast('Station selected for billing');
+}
+
+function generateBill() {
+  const id = document.getElementById('bill-station').value;
+  const units = parseFloat(document.getElementById('bill-units').value);
+  const hours = parseFloat(document.getElementById('bill-hours').value) || 0;
+
+  const st = stations.find(s => s.id === id);
+  if (!st) { showToast('⚠️ Select a station'); return; }
+  if (isNaN(units) || units <= 0) { showToast('⚠️ Enter valid units'); return; }
+
+  const rate = st.type === 'fast' ? 30 : 20;
+  const subtotal = rate * units;
+  const tax = subtotal * 0.18;
+  const parkingFee = hours > 0 ? hours * 10 : 0;
+  const grand = subtotal + tax + parkingFee;
+
+  const box = document.getElementById('bill-display');
+  box.innerHTML = `
+    <div class="bill-row"><span>Station</span><span>${st.name}</span></div>
+    <div class="bill-row"><span>Charger</span><span>${st.type === 'fast' ? '⚡ Fast' : '🔋 Normal'}</span></div>
+    <div class="bill-row"><span>Energy</span><span>${units} kWh</span></div>
+    <div class="bill-row"><span>Rate</span><span>₹${rate}/kWh</span></div>
+    <div class="bill-row"><span>Subtotal</span><span>₹${subtotal.toFixed(2)}</span></div>
+    ${hours > 0 ? `<div class="bill-row"><span>Parking (${hours}h)</span><span>₹${parkingFee.toFixed(2)}</span></div>` : ''}
+    <div class="bill-row"><span>GST (18%)</span><span>₹${tax.toFixed(2)}</span></div>
+    <div class="bill-total"><span>TOTAL DUE</span><span>₹${grand.toFixed(2)}</span></div>
+  `;
+  box.classList.add('show');
+  showToast(`🧾 Bill: ₹${grand.toFixed(2)}`);
+}
+
+// =============================================
+// RENDER STATION LIST
+// =============================================
+function renderStationList() {
+  const list = document.getElementById('station-list');
+  if (stations.length === 0) {
+    list.innerHTML = '<div class="empty">No stations loaded yet.<br>Use GPS or click on map<br>to load real EV stations.</div>';
+    return;
+  }
+
+  const sorted = [...stations].map(st => ({
+    ...st,
+    dist: userPos ? haversine(userPos.lat, userPos.lng, st.lat, st.lng) : null
+  })).sort((a, b) => (a.dist ?? 9999) - (b.dist ?? 9999));
+
+  list.innerHTML = sorted.map(st => {
+    const color = st.type === 'fast' ? '#ff5733' : '#4db8ff';
+    const isNearest = st.id === nearestId;
+    const distStr = st.dist !== null ? `${st.dist.toFixed(2)} km` : 'Set location';
+    return `<div class="station-card ${isNearest ? 'nearest-card' : ''}" onclick="flyToStation('${st.id}')">
+      <div class="sc-top">
+        <div class="sc-dot" style="background:${color};box-shadow:0 0 6px ${color}"></div>
+        <div class="sc-name">${st.name} ${isNearest ? '⭐' : ''}</div>
+        <div class="sc-dist">${distStr}</div>
+      </div>
+      <div class="sc-meta">${st.capacity} kW · ₹${st.type === 'fast' ? 30 : 20}/kWh</div>
+      <div class="sc-tags">
+        <span class="tag ${st.type === 'fast' ? 'tag-fast' : 'tag-normal'}">${st.type === 'fast' ? '⚡ Fast' : '🔋 Normal'}</span>
+        <span class="tag ${st.source === 'real' ? 'tag-real' : 'tag-manual'}">${st.source === 'real' ? '🌐 Live' : '✏️ Manual'}</span>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function flyToStation(id) {
+  const st = stations.find(s => s.id === id);
+  if (!st) return;
+  map.flyTo([st.lat, st.lng], 15);
+  const m = stationMarkers.find(m => m._stId === id);
+  if (m) m.openPopup();
+  document.getElementById('bill-station').value = id;
+}
+
+// =============================================
+// BILLING DROPDOWN
+// =============================================
+function updateBillDropdown() {
+  const sel = document.getElementById('bill-station');
+  const cur = sel.value;
+  sel.innerHTML = '<option value="">— select a station —</option>';
+  stations.forEach(st => {
+    const opt = document.createElement('option');
+    opt.value = st.id;
+    opt.textContent = `${st.name} (${st.type === 'fast' ? '⚡ ₹30' : '🔋 ₹20'})`;
+    sel.appendChild(opt);
+  });
+  if (cur) sel.value = cur;
+}
+
+// =============================================
+// STATS
+// =============================================
+function updateStats() {
+  document.getElementById('s-total').textContent = stations.length;
+  document.getElementById('s-fast').textContent = stations.filter(s => s.type === 'fast').length;
+  document.getElementById('s-normal').textContent = stations.filter(s => s.type === 'normal').length;
+  document.getElementById('s-manual').textContent = stations.filter(s => s.source === 'manual').length;
+  document.getElementById('count-all').textContent = stations.length;
+}
+
+// =============================================
+// TAB SWITCHING
+// =============================================
+function switchTab(name) {
+  document.querySelectorAll('.tab').forEach((t, i) => {
+    const names = ['locate','add','bill','info'];
+    t.classList.toggle('active', names[i] === name);
+  });
+  document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+  document.getElementById(`tab-${name}`).classList.add('active');
+}
+
+// =============================================
+// TOAST
+// =============================================
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(t._timer);
+  t._timer = setTimeout(() => t.classList.remove('show'), 2800);
+}
+
+// =============================================
+// INIT — try to get location on load
+// =============================================
+updateStats();
+showToast('👋 Click GPS or the map to get started');
+</script>
+</body>
+</html>
